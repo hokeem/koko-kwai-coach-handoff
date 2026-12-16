@@ -1,0 +1,78 @@
+diff --git a/app.py b/app.py
+index db1d3e1..c0fcdf7 100644
+--- a/app.py
++++ b/app.py
+@@ -2826,19 +2826,50 @@ def creator_analytics_summary_payload(days: int = 180) -> dict[str, Any]:
+     raw_script_opens = 0
+     active_account_ids: set[int] = set()
+     unique_script_ids: set[str] = set()
++    dashboard_users: dict[int, dict[str, Any]] = {}
+     daily_people: dict[str, dict[int, dict[str, str]]] = {}
+     daily_script_opens: dict[str, int] = {}
+     daily_scripts: dict[str, set[str]] = {}
+     for event in events:
+-        if str(event.get("event") or "") not in {"script_open", "detail_open"}:
+-            continue
++        event_name = str(event.get("event") or "")
+         script_id = str(event.get("script_id") or "").strip()
+-        if not script_id:
+-            continue
+-        raw_script_opens += 1
+         account = find_account_from_lookup(str(event.get("account_id") or ""), alias_lookup)
+         if not account:
+             account = visitor_accounts.get(str(event.get("visitor_id") or "").strip())
++        if account and id(account) not in test_accounts:
++            account_key = id(account)
++            user = dashboard_users.setdefault(account_key, {
++                "account_id": str(account.get("account_id") or ""),
++                "phone": str(account.get("phone") or ""),
++                "kwai_id": str(account.get("kwai_id") or ""),
++                "uid": str(account.get("uid") or ""),
++                "display_name": str(account.get("display_name") or account.get("account_id") or ""),
++                "source": str(account.get("source") or ""),
++                "registration_status": str(account.get("registration_status") or "unregistered"),
++                "registered_at": str(account.get("registered_at") or account.get("last_registered_at") or ""),
++                "platform_open_count": 0,
++                "script_share_open_count": 0,
++                "has_activity": True,
++                "last_event_at": "",
++                "_script_views": {},
++            })
++            created_at = str(event.get("created_at") or "")
++            if created_at > str(user.get("last_event_at") or ""):
++                user["last_event_at"] = created_at
++            if event_name == "site_open":
++                user["platform_open_count"] += 1
++            if event_name in {"script_open", "detail_open"} and script_id:
++                user["script_share_open_count"] += 1
++                view = user["_script_views"].setdefault(script_id, {
++                    "script_id": script_id,
++                    "title": "",
++                    "views": 0,
++                    "duration_ms": 0,
++                })
++                view["views"] += 1
++        if event_name not in {"script_open", "detail_open"} or not script_id:
++            continue
++        raw_script_opens += 1
+         if account and id(account) not in test_accounts:
+             script_opens += 1
+             active_account_ids.add(id(account))
+@@ -2890,6 +2921,17 @@ def creator_analytics_summary_payload(days: int = 180) -> dict[str, Any]:
+             "unique_scripts_opened": len(unique_script_ids),
+             "submissions": submission_count,
+         },
++        "users": [
++            {
++                **{key: value for key, value in user.items() if key != "_script_views"},
++                "script_views": sorted(
++                    user["_script_views"].values(),
++                    key=lambda item: (int(item.get("views") or 0), int(item.get("duration_ms") or 0)),
++                    reverse=True,
++                ),
++            }
++            for user in dashboard_users.values()
++        ],
+         "daily_usage": [
+             {
+                 "day": day,
